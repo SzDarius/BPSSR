@@ -52,7 +52,8 @@
 </head>
 <body>
 <header>
-  <h1>Ohiogar machina</h1>
+  <h1>PNG Color Cleaner + Bait + Random Cutter</h1>
+  <p>Everything runs in your browser. Your images are not uploaded to a server.</p>
 </header>
 
 <div class="wrap">
@@ -118,7 +119,7 @@
         <button id="zipBtn">Download ZIP</button>
       </div>
       <div class="hint" style="margin-top:10px">
-        The cutter divides the image into randomized rectangular pieces that exactly tile the original. Put every box back in its original position and the picture becomes identical to the original again.
+        The cutter divides the image into randomized rectangular boxes. EVERY exported PNG stays the full original image size, with only its box visible and everything else transparent. Stack all the boxes together and the original picture returns exactly.
       </div>
       <canvas id="cutMap" aria-label="Preview showing how the image is divided into pieces"></canvas>
       <div id="cutPreview" class="cutPreview"></div>
@@ -528,19 +529,27 @@ document.getElementById('makeCuts').onclick=()=>{
 
   const box=document.getElementById('cutPreview');
   box.innerHTML='';
+
   pieces.forEach((r,i)=>{
+    // IMPORTANT: every exported piece has the SAME dimensions as the
+    // original image. Only its rectangle contains pixels; everything else
+    // is transparent. This makes each piece usable as a separate layer.
     const c=document.createElement('canvas');
-    c.width=r.w;c.height=r.h;
-    c.getContext('2d').drawImage(canvas,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
+    c.width=canvas.width;
+    c.height=canvas.height;
+    const pc=c.getContext('2d');
+    pc.clearRect(0,0,c.width,c.height);
+    pc.drawImage(canvas,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h);
     pieceCanvases.push(c);
+
     const im=new Image();
     im.src=c.toDataURL('image/png');
-    im.title=`piece_${String(i+1).padStart(3,'0')}.png — x:${r.x}, y:${r.y}, ${r.w}×${r.h}`;
+    im.title=`piece_${String(i+1).padStart(3,'0')}.png — full ${canvas.width}×${canvas.height}, visible box x:${r.x}, y:${r.y}, ${r.w}×${r.h}`;
     box.appendChild(im);
   });
 
   drawCutMap();
-  status(`Created ${pieces.length} pieces. They tile the image exactly, so they can be reassembled perfectly.`);
+  status(`Created ${pieces.length} full-size transparent layers. Each layer is ${canvas.width}×${canvas.height}; only its box contains the image.`);
 };
 
 document.getElementById('reassembleBtn').onclick=()=>{
@@ -561,14 +570,16 @@ document.getElementById('reassembleBtn').onclick=()=>{
   rebuilt.height=canvas.height;
   const rctx=rebuilt.getContext('2d');
 
-  pieces.forEach((r,i)=>{
-    rctx.drawImage(pieceCanvases[i],0,0,r.w,r.h,r.x,r.y,r.w,r.h);
+  // Every piece is already full-size and transparent outside its box, so
+  // simply stacking them at 0,0 reconstructs the image.
+  pieceCanvases.forEach(piece=>{
+    rctx.drawImage(piece,0,0);
   });
 
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.drawImage(rebuilt,0,0);
   drawCutMap();
-  status('Reassembled: all pieces fit together exactly into the original image layout.');
+  status('Reassembled: stacked all full-size transparent boxes back into the original image.');
 };
 
 
@@ -626,14 +637,17 @@ document.getElementById('zipBtn').onclick=async()=>{
 
     const files=[];
     const manifest={
-      width:canvas.width,
-      height:canvas.height,
+      canvasWidth:canvas.width,
+      canvasHeight:canvas.height,
+      pieceFormat:'Each PNG is full canvas size with transparency outside its assigned rectangle.',
       pieces:pieces.map((r,i)=>({
         file:`piece_${String(i+1).padStart(3,'0')}.png`,
-        x:r.x,
-        y:r.y,
-        width:r.w,
-        height:r.h
+        canvasWidth:canvas.width,
+        canvasHeight:canvas.height,
+        visibleX:r.x,
+        visibleY:r.y,
+        visibleWidth:r.w,
+        visibleHeight:r.h
       }))
     };
 
