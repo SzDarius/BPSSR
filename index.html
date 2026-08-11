@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PNG Color Cleaner + Bait + Random Cutter</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,Arial,sans-serif;background:#111;color:#eee}
+  header{padding:22px 28px;border-bottom:1px solid #2b2b2b;background:#151515}
+  h1{margin:0 0 6px;font-size:23px}
+  header p{margin:0;color:#999;font-size:13px}
+  .wrap{max-width:1250px;margin:auto;padding:22px}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+  button,.fileBtn{border:1px solid #444;background:#202020;color:#fff;padding:11px 15px;border-radius:8px;cursor:pointer;font-weight:700}
+  button:hover,.fileBtn:hover{background:#2b2b2b}
+  button.primary{background:#fff;color:#111;border-color:#fff}
+  button.danger{border-color:#743333}
+  input[type=file]{display:none}
+  .grid{display:grid;grid-template-columns:330px 1fr;gap:18px}
+  .panel{background:#181818;border:1px solid #2b2b2b;border-radius:12px;padding:16px}
+  .panel h2{font-size:15px;margin:0 0 13px}
+  .control{margin:13px 0}
+  .control label{display:flex;justify-content:space-between;color:#bbb;font-size:13px;margin-bottom:7px}
+  input[type=range]{width:100%}
+  input[type=number]{width:90px;background:#111;color:#fff;border:1px solid #444;border-radius:6px;padding:7px}
+  .stageWrap{min-height:560px;background:#0c0c0c;border:1px solid #2b2b2b;border-radius:12px;padding:15px;display:flex;align-items:center;justify-content:center;overflow:auto}
+  #stage{position:relative;display:inline-block;line-height:0;box-shadow:0 0 0 1px #333;max-width:100%}
+  #mainCanvas{position:relative;z-index:1}
+  #bait{z-index:2}
+  #mainCanvas{display:block;max-width:min(900px,75vw);max-height:70vh;width:auto;height:auto;background:
+    linear-gradient(45deg,#d0d0d0 25%,transparent 25%),
+    linear-gradient(-45deg,#d0d0d0 25%,transparent 25%),
+    linear-gradient(45deg,transparent 75%,#d0d0d0 75%),
+    linear-gradient(-45deg,transparent 75%,#d0d0d0 75%);
+    background-color:#f0f0f0;
+    background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;
+  }
+  #bait{position:absolute;left:50px;top:50px;max-width:80%;max-height:80%;cursor:move;display:none;user-select:none}
+  .hint{font-size:12px;color:#888;line-height:1.5}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .badge{font-size:11px;padding:4px 7px;border:1px solid #444;border-radius:99px;color:#aaa}
+  .drop{border:1px dashed #555;border-radius:8px;padding:14px;text-align:center;color:#888;font-size:12px}
+  #cutMap{display:block;width:100%;height:auto;margin-top:12px;border:1px solid #333;background:#111}
+  .cutPreview{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(85px,1fr));gap:6px;max-height:280px;overflow:auto}
+  .cutPreview img{width:100%;height:85px;object-fit:contain;background:#090909;border:1px solid #333}
+  .status{font-size:12px;color:#aaa;margin-top:10px;min-height:18px}
+  @media(max-width:850px){.grid{grid-template-columns:1fr}.stageWrap{min-height:400px}#mainCanvas{max-width:90vw}}
+
+  .activeTool{background:var(--viz-accent,#fff)!important;color:#111!important;border-color:var(--viz-accent,#fff)!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ohiogar machina</h1>
+</header>
+
+<div class="wrap">
+  <div class="toolbar">
+    <label class="fileBtn">Upload PNG/JPG<input id="mainFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
+    <button id="cleanBtn" class="primary">Only works on black background</button>
+    <label class="fileBtn">Choose Bait Overlay<input id="baitFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
+    <button id="baitBtn">Place Bait</button>
+    <button id="removeBaitBtn">Remove Bait</button>
+    <button id="fillBaitBtn">Fill Entire Picture With Bait</button>
+    <button id="resizeBtn">Make Picture 500×500</button>
+    <button id="resetBtn">Reset</button>
+  </div>
+
+  <div class="grid">
+    <aside class="panel">
+      <h2>Color Cleaner</h2>
+      <div class="drop">Upload an image with a black background, then press <b>Only works on black background</b>. Black becomes transparent like Paint.NET Color Clearer.</div>
+
+      <div class="control">
+        <label><span>Bait transparency</span><span id="baitTransparencyVal">0%</span></label>
+        <input id="baitTransparency" type="range" min="0" max="100" value="0">
+      </div>
+
+      <div class="control">
+        <label><span>Black removal tolerance</span><span id="tolVal">30</span></label>
+        <input id="tolerance" type="range" min="0" max="150" value="30">
+      </div>
+
+      <div class="control">
+        <label><span>Edge softness</span><span id="softVal">0</span></label>
+        <input id="softness" type="range" min="0" max="80" value="0">
+      </div>
+
+      <h2 style="margin-top:22px">Blur</h2>
+      <div class="control">
+        <label><span>Blur amount</span><span id="blurVal">8 px</span></label>
+        <input id="blurAmount" type="range" min="1" max="40" value="8">
+      </div>
+      <div class="row">
+        <button id="blurAllBtn">Blur Entire Picture</button>
+        <button id="blurBrushBtn">Blur Brush: OFF</button>
+      </div>
+      <div class="control">
+        <label><span>Brush size</span><span id="brushVal">80 px</span></label>
+        <input id="brushSize" type="range" min="10" max="500" value="80">
+      </div>
+      <div class="hint">Turn on the blur brush, then paint over only the areas you want blurred. Blur amount controls how strong the effect is.</div>
+
+      <h2 style="margin-top:22px">Random Cutter</h2>
+      <div class="control">
+        <label><span>Number of pieces</span></label>
+        <input id="pieces" type="number" min="2" max="500" value="24">
+      </div>
+      <div class="control">
+        <label><span>Randomness</span><span id="randVal">100%</span></label>
+        <input id="randomness" type="range" min="0" max="100" value="100">
+      </div>
+      <div class="row">
+        <button id="makeCuts" class="primary">Make Random Pieces</button>
+        <button id="reassembleBtn">Reassemble Pieces</button>
+        <button id="pngBtn">Download PNG</button>
+        <button id="zipBtn">Download ZIP</button>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        The cutter divides the image into randomized rectangular pieces that exactly tile the original. Put every box back in its original position and the picture becomes identical to the original again.
+      </div>
+      <canvas id="cutMap" aria-label="Preview showing how the image is divided into pieces"></canvas>
+      <div id="cutPreview" class="cutPreview"></div>
+      <div id="status" class="status"></div>
+    </aside>
+
+    <main class="stageWrap">
+      <div id="stage">
+        <canvas id="mainCanvas"></canvas>
+        <img id="bait" draggable="false">
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+const mainFile = document.getElementById('mainFile');
+const baitFile = document.getElementById('baitFile');
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d', {willReadFrequently:true});
+const bait = document.getElementById('bait');
+const stage = document.getElementById('stage');
+const statusEl = document.getElementById('status');
+const cutMap = document.getElementById('cutMap');
+const tolerance = document.getElementById('tolerance');
+const softness = document.getElementById('softness');
+const tolVal = document.getElementById('tolVal');
+const softVal = document.getElementById('softVal');
+const randomness = document.getElementById('randomness');
+const randVal = document.getElementById('randVal');
+
+let sourceImg = null;
+let sourceURL = null;
+let baitURL = null;
+let baitEnabled = false;
+let blurBrushEnabled = false;
+let baitTransparency = 0;
+let pieces = [];
+let pieceCanvases = [];
+
+function status(t){statusEl.textContent=t}
+tolerance.oninput=()=>tolVal.textContent=tolerance.value;
+softness.oninput=()=>softVal.textContent=softness.value;
+randomness.oninput=()=>randVal.textContent=randomness.value+'%';
+
+const baitTransparencyControl = document.getElementById('baitTransparency');
+const baitTransparencyVal = document.getElementById('baitTransparencyVal');
+baitTransparencyControl.oninput=()=>{
+  baitTransparency=+baitTransparencyControl.value;
+  baitTransparencyVal.textContent=baitTransparency+'%';
+  bait.style.opacity=1-(baitTransparency/100);
+};
+
+const blurAmount = document.getElementById('blurAmount');
+const blurVal = document.getElementById('blurVal');
+const brushSize = document.getElementById('brushSize');
+const brushVal = document.getElementById('brushVal');
+blurAmount.oninput=()=>blurVal.textContent=blurAmount.value+' px';
+brushSize.oninput=()=>brushVal.textContent=brushSize.value+' px';
+
+function loadImage(file, cb){
+  const url=URL.createObjectURL(file);
+  const img=new Image();
+  img.onload=()=>cb(img,url);
+  img.onerror=()=>status('Could not read that image.');
+  img.src=url;
+}
+
+mainFile.onchange=e=>{
+  const f=e.target.files[0]; if(!f)return;
+  loadImage(f,(img,url)=>{
+    if(sourceURL)URL.revokeObjectURL(sourceURL);
+    sourceURL=url; sourceImg=img;
+    canvas.width=img.naturalWidth; canvas.height=img.naturalHeight;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(img,0,0);
+    bait.style.display='none'; baitEnabled=false;
+    pieces=[]; pieceCanvases=[]; document.getElementById('cutPreview').innerHTML='';
+    cutMap.width=0; cutMap.height=0;
+    status(`Loaded ${canvas.width} × ${canvas.height}.`);
+  });
+};
+
+baitFile.onchange=e=>{
+  const f=e.target.files[0]; if(!f)return;
+  loadImage(f,(img,url)=>{
+    if(baitURL)URL.revokeObjectURL(baitURL);
+    baitURL=url;
+    bait.src=url;
+    bait.style.opacity=1-(baitTransparency/100);
+    bait.style.display='block';
+    baitEnabled=true;
+    bait.style.left=Math.max(0,(canvas.clientWidth-bait.clientWidth)/2)+'px';
+    bait.style.top=Math.max(0,(canvas.clientHeight-bait.clientHeight)/2)+'px';
+    status('Bait overlay loaded. Drag it over the image.');
+  });
+};
+
+document.getElementById('cleanBtn').onclick=()=>{
+  if(!sourceImg){status('Upload an image first.');return;}
+  // Always start from the original so pressing the button repeatedly does not compound transparency.
+  canvas.width=sourceImg.naturalWidth; canvas.height=sourceImg.naturalHeight;
+  ctx.drawImage(sourceImg,0,0);
+  const img=ctx.getImageData(0,0,canvas.width,canvas.height);
+  const d=img.data, tol=+tolerance.value, soft=+softness.value;
+
+  // Paint.NET-style Color-to-Alpha behavior for black:
+  // calculate how much a pixel is black, turn that amount into transparency,
+  // and keep the visible RGB values of the non-black part. This avoids the
+  // harsh "delete pixel" look around anti-aliased edges.
+  for(let i=0;i<d.length;i+=4){
+    const r=d[i], g=d[i+1], b=d[i+2], oldA=d[i+3];
+    if(oldA===0) continue;
+
+    const brightness=Math.max(r,g,b);
+    const distance=Math.sqrt(r*r+g*g+b*b);
+
+    if(distance <= tol){
+      d[i+3]=0;
+      continue;
+    }
+
+    // With a zero softness, use a small anti-alias transition automatically.
+    const transition = Math.max(1, soft);
+    if(distance < tol + transition){
+      const a=(distance-tol)/transition;
+      d[i+3]=Math.round(oldA*Math.max(0,Math.min(1,a)));
+      continue;
+    }
+
+    // For black as the removed color, alpha is based on the strongest channel.
+    // Reconstruct the RGB so semi-transparent edge pixels retain their color.
+    const newAlpha=Math.max(1, Math.round(oldA * Math.min(1, brightness/255)));
+    if(newAlpha < oldA){
+      const factor=oldA/newAlpha;
+      d[i]=Math.min(255,Math.round(r*factor));
+      d[i+1]=Math.min(255,Math.round(g*factor));
+      d[i+2]=Math.min(255,Math.round(b*factor));
+      d[i+3]=newAlpha;
+    }
+  }
+  ctx.putImageData(img,0,0);
+  status(`Black removed like a Color-to-Alpha cleaner. Tolerance ${tol}${soft?' with '+soft+'px softness':''}.`);
+};
+
+document.getElementById('resetBtn').onclick=()=>{
+  if(!sourceImg){status('Nothing to reset.');return;}
+  canvas.width=sourceImg.naturalWidth; canvas.height=sourceImg.naturalHeight;
+  ctx.drawImage(sourceImg,0,0);
+  bait.style.display='none'; baitEnabled=false;
+  blurBrushEnabled=false;
+  document.getElementById('blurBrushBtn').textContent='Blur Brush: OFF';
+  document.getElementById('blurBrushBtn').classList.remove('activeTool');
+  pieces=[]; pieceCanvases=[]; document.getElementById('cutPreview').innerHTML='';
+  cutMap.width=0; cutMap.height=0;
+  status('Reset to the original image.');
+};
+
+document.getElementById('baitBtn').onclick=()=>{
+  if(!baitURL){status('Choose a Bait Overlay image first.');return;}
+  baitEnabled=!baitEnabled;
+  bait.style.display=baitEnabled?'block':'none';
+  status(baitEnabled?'Bait is ON — drag the overlay.':'Bait is hidden.');
+};
+
+document.getElementById('removeBaitBtn').onclick=()=>{
+  bait.style.display='none';
+  baitEnabled=false;
+  status('Bait overlay removed.');
+};
+
+document.getElementById('fillBaitBtn').onclick=()=>{
+  if(!baitURL){
+    status('Choose a Bait Overlay image first.');
+    return;
+  }
+  // Fill the entire source image with a tiled bait image, covering the whole
+  // canvas rather than leaving a movable overlay.
+  const b=new Image();
+  b.onload=()=>{
+    const pattern=ctx.createPattern(b,'repeat');
+    if(!pattern){status('Could not create the bait pattern.');return;}
+    ctx.save();
+    ctx.globalAlpha=1-(baitTransparency/100);
+    ctx.fillStyle=pattern;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.restore();
+    bait.style.display='none';
+    baitEnabled=false;
+    status(`Bait filled across the entire picture at ${baitTransparency}% transparency.`);
+  };
+  b.src=baitURL;
+};
+
+document.getElementById('resizeBtn').onclick=()=>{
+  if(!canvas.width){status('Upload an image first.');return;}
+  const temp=document.createElement('canvas');
+  temp.width=500; temp.height=500;
+  const t=temp.getContext('2d');
+  t.imageSmoothingEnabled=true;
+  t.imageSmoothingQuality='high';
+  // Resize to exactly 500x500 as requested, even if the source is not square.
+  t.drawImage(canvas,0,0,500,500);
+  canvas.width=500; canvas.height=500;
+  ctx.drawImage(temp,0,0);
+  status('Picture resized to exactly 500 × 500.');
+};
+
+function makeBlurredCanvas(source, amount){
+  const pad=Math.ceil(amount*2);
+  const padded=document.createElement('canvas');
+  padded.width=source.width+pad*2;
+  padded.height=source.height+pad*2;
+  const p=padded.getContext('2d');
+
+  // Draw the source into the center first, then blur that copy.
+  p.drawImage(source,pad,pad);
+  p.filter=`blur(${amount}px)`;
+  p.drawImage(source,pad,pad);
+
+  const result=document.createElement('canvas');
+  result.width=source.width;
+  result.height=source.height;
+  const r=result.getContext('2d');
+  r.drawImage(padded,pad,pad,source.width,source.height,0,0,source.width,source.height);
+  return result;
+}
+
+function blurWholeCanvas(){
+  if(!canvas.width){status('Upload an image first.');return;}
+  const amount=+blurAmount.value;
+  const result=makeBlurredCanvas(canvas,amount);
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(result,0,0);
+  pieces=[]; pieceCanvases=[];
+  document.getElementById('cutPreview').innerHTML='';
+  cutMap.width=0; cutMap.height=0;
+  status(`Entire picture blurred by ${amount}px.`);
+}
+
+document.getElementById('blurAllBtn').onclick=blurWholeCanvas;
+
+document.getElementById('blurBrushBtn').onclick=()=>{
+  blurBrushEnabled=!blurBrushEnabled;
+  const btn=document.getElementById('blurBrushBtn');
+  btn.textContent=`Blur Brush: ${blurBrushEnabled?'ON':'OFF'}`;
+  btn.classList.toggle('activeTool',blurBrushEnabled);
+  status(blurBrushEnabled?'Blur brush enabled — paint over the area to blur.':'Blur brush disabled.');
+};
+
+function applyBlurBrush(clientX,clientY){
+  if(!blurBrushEnabled || !canvas.width)return;
+  const rect=canvas.getBoundingClientRect();
+  const scaleX=canvas.width/rect.width;
+  const scaleY=canvas.height/rect.height;
+  const x=(clientX-rect.left)*scaleX;
+  const y=(clientY-rect.top)*scaleY;
+  const radius=(+brushSize.value/2);
+
+  const blurred=makeBlurredCanvas(canvas,+blurAmount.value);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x,y,radius,0,Math.PI*2);
+  ctx.clip();
+  ctx.drawImage(blurred,0,0);
+  ctx.restore();
+}
+
+let brushPainting=false;
+canvas.addEventListener('pointerdown',e=>{
+  if(!blurBrushEnabled)return;
+  brushPainting=true;
+  canvas.setPointerCapture(e.pointerId);
+  applyBlurBrush(e.clientX,e.clientY);
+});
+canvas.addEventListener('pointermove',e=>{
+  if(brushPainting && blurBrushEnabled)applyBlurBrush(e.clientX,e.clientY);
+});
+canvas.addEventListener('pointerup',()=>brushPainting=false);
+canvas.addEventListener('pointercancel',()=>brushPainting=false);
+
+document.getElementById('pngBtn').onclick=async()=>{
+  if(!canvas.width){status('Upload an image first.');return;}
+  try{
+    const blob=await new Promise((resolve,reject)=>{
+      canvas.toBlob(b=>b?resolve(b):reject(new Error('PNG creation failed')),'image/png');
+    });
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;
+    a.download='processed_image.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),3000);
+    status('PNG downloaded: processed_image.png');
+  }catch(err){
+    console.error(err);
+    status('PNG download failed.');
+  }
+};
+
+// Drag bait, including when the canvas is displayed scaled.
+let drag=false, dx=0,dy=0;
+bait.addEventListener('pointerdown',e=>{
+  drag=true; bait.setPointerCapture(e.pointerId);
+  const r=bait.getBoundingClientRect();
+  dx=e.clientX-r.left; dy=e.clientY-r.top;
+});
+bait.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const sr=stage.getBoundingClientRect();
+  bait.style.left=(e.clientX-sr.left-dx)+'px';
+  bait.style.top=(e.clientY-sr.top-dy)+'px';
+});
+bait.addEventListener('pointerup',()=>drag=false);
+
+// Make a random rectangular partition with variable cuts.
+// Pieces are guaranteed to tile the whole image without overlap or gaps.
+// Different random boundaries make each run different.
+function makeRandomPartition(W,H,n,amount){
+  n=Math.max(2,Math.min(500,n));
+  const rects=[{x:0,y:0,w:W,h:H}];
+
+  while(rects.length<n){
+    const splittable=rects.filter(r=>r.w>=8 || r.h>=8);
+    if(!splittable.length) break;
+
+    // Prefer larger pieces, but retain randomness.
+    const weighted=splittable
+      .slice()
+      .sort((a,b)=>(b.w*b.h)-(a.w*a.h));
+    const pool=weighted.slice(0,Math.max(1,Math.ceil(weighted.length*0.7)));
+    const r=pool[Math.floor(Math.random()*pool.length)];
+    const idx=rects.indexOf(r);
+
+    const canV=r.w>=8, canH=r.h>=8;
+    let vertical;
+    if(canV && canH) vertical=Math.random()<0.5;
+    else vertical=canV;
+
+    const strength=(amount/100);
+    // Keep cuts away from the very edge; randomness changes the cut position.
+    let fraction=0.35+Math.random()*0.30;
+    fraction += (Math.random()-0.5)*0.20*strength;
+    fraction=Math.max(0.20,Math.min(0.80,fraction));
+
+    if(vertical){
+      let cut=Math.round(r.w*fraction);
+      cut=Math.max(3,Math.min(r.w-3,cut));
+      rects.splice(idx,1,
+        {x:r.x,y:r.y,w:cut,h:r.h},
+        {x:r.x+cut,y:r.y,w:r.w-cut,h:r.h}
+      );
+    }else{
+      let cut=Math.round(r.h*fraction);
+      cut=Math.max(3,Math.min(r.h-3,cut));
+      rects.splice(idx,1,
+        {x:r.x,y:r.y,w:r.w,h:cut},
+        {x:r.x,y:r.y+cut,w:r.w,h:r.h-cut}
+      );
+    }
+  }
+
+  // Randomize the order of the files/thumbnails without changing coordinates.
+  for(let i=rects.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [rects[i],rects[j]]=[rects[j],rects[i]];
+  }
+  return rects;
+}
+
+function drawCutMap(){
+  if(!pieces.length || !canvas.width)return;
+  const maxW=620, maxH=420;
+  const scale=Math.min(maxW/canvas.width,maxH/canvas.height,1);
+  cutMap.width=Math.max(1,Math.round(canvas.width*scale));
+  cutMap.height=Math.max(1,Math.round(canvas.height*scale));
+  const c=cutMap.getContext('2d');
+  c.clearRect(0,0,cutMap.width,cutMap.height);
+  c.drawImage(canvas,0,0,cutMap.width,cutMap.height);
+
+  c.save();
+  c.strokeStyle='rgba(255,255,255,.9)';
+  c.lineWidth=Math.max(1,1.5*scale);
+  c.font=`${Math.max(10,Math.round(13*scale))}px Arial`;
+  c.textAlign='center';
+  c.textBaseline='middle';
+
+  pieces.forEach((r,i)=>{
+    const x=r.x*scale,y=r.y*scale,w=r.w*scale,h=r.h*scale;
+    c.strokeRect(x,y,w,h);
+    const label=String(i+1);
+    c.fillStyle='rgba(0,0,0,.65)';
+    c.fillRect(x+2,y+2,Math.max(18,label.length*9),18);
+    c.fillStyle='#fff';
+    c.fillText(label,x+10,y+11);
+  });
+  c.restore();
+}
+document.getElementById('makeCuts').onclick=()=>{
+  if(!canvas.width){status('Upload an image first.');return;}
+  const n=parseInt(document.getElementById('pieces').value)||24;
+  pieces=makeRandomPartition(canvas.width,canvas.height,n,+randomness.value);
+  pieceCanvases=[];
+
+  const box=document.getElementById('cutPreview');
+  box.innerHTML='';
+  pieces.forEach((r,i)=>{
+    const c=document.createElement('canvas');
+    c.width=r.w;c.height=r.h;
+    c.getContext('2d').drawImage(canvas,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
+    pieceCanvases.push(c);
+    const im=new Image();
+    im.src=c.toDataURL('image/png');
+    im.title=`piece_${String(i+1).padStart(3,'0')}.png — x:${r.x}, y:${r.y}, ${r.w}×${r.h}`;
+    box.appendChild(im);
+  });
+
+  drawCutMap();
+  status(`Created ${pieces.length} pieces. They tile the image exactly, so they can be reassembled perfectly.`);
+};
+
+document.getElementById('reassembleBtn').onclick=()=>{
+  if(!canvas.width){status('Upload an image first.');return;}
+  if(!pieces.length){
+    status('Make Random Pieces first.');
+    return;
+  }
+
+  // Rebuild from the exact source rectangles and their saved positions.
+  if(pieceCanvases.length!==pieces.length){
+    status('The stored pieces are unavailable. Make Random Pieces again.');
+    return;
+  }
+
+  const rebuilt=document.createElement('canvas');
+  rebuilt.width=canvas.width;
+  rebuilt.height=canvas.height;
+  const rctx=rebuilt.getContext('2d');
+
+  pieces.forEach((r,i)=>{
+    rctx.drawImage(pieceCanvases[i],0,0,r.w,r.h,r.x,r.y,r.w,r.h);
+  });
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(rebuilt,0,0);
+  drawCutMap();
+  status('Reassembled: all pieces fit together exactly into the original image layout.');
+};
+
+
+// ---------- Tiny ZIP writer (no external libraries) ----------
+const crcTable=(()=>{
+  const t=new Uint32Array(256);
+  for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);t[n]=c>>>0;}
+  return t;
+})();
+function crc32(bytes){
+  let c=0xffffffff;
+  for(const b of bytes)c=crcTable[(c^b)&255]^(c>>>8);
+  return (c^0xffffffff)>>>0;
+}
+function u16(v){return [v&255,(v>>>8)&255]}
+function u32(v){return [v&255,(v>>>8)&255,(v>>>16)&255,(v>>>24)&255]}
+function concatBytes(arrs){
+  let total=arrs.reduce((s,a)=>s+a.length,0), out=new Uint8Array(total),p=0;
+  for(const a of arrs){out.set(a,p);p+=a.length}
+  return out;
+}
+async function canvasPNG(c){
+  return new Uint8Array(await new Promise(res=>c.toBlob(b=>b.arrayBuffer().then(res),'image/png')));
+}
+function makeZip(files){
+  const local=[], central=[]; let offset=0;
+  const enc=new TextEncoder();
+  for(const f of files){
+    const name=enc.encode(f.name), data=f.data, crc=crc32(data);
+    const lh=new Uint8Array([
+      ...u32(0x04034b50),...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),
+      ...u32(crc),...u32(data.length),...u32(data.length),...u16(name.length),...u16(0),...name
+    ]);
+    local.push(lh,data);
+    const ch=new Uint8Array([
+      ...u32(0x02014b50),...u16(20),...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),
+      ...u32(crc),...u32(data.length),...u32(data.length),...u16(name.length),...u16(0),...u16(0),...u16(0),...u16(0),
+      ...u32(0),...u32(offset),...name
+    ]);
+    central.push(ch); offset+=lh.length+data.length;
+  }
+  const cent=concatBytes(central), loc=concatBytes(local);
+  const end=new Uint8Array([...u32(0x06054b50),...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cent.length),...u32(loc.length),...u16(0)]);
+  return concatBytes([loc,cent,end]);
+}
+
+document.getElementById('zipBtn').onclick=async()=>{
+  if(!pieces.length || pieceCanvases.length!==pieces.length){
+    status('Make Random Pieces first. The ZIP contains the generated boxes.');
+    return;
+  }
+
+  try{
+    status('Building ZIP of the generated boxes…');
+
+    const files=[];
+    const manifest={
+      width:canvas.width,
+      height:canvas.height,
+      pieces:pieces.map((r,i)=>({
+        file:`piece_${String(i+1).padStart(3,'0')}.png`,
+        x:r.x,
+        y:r.y,
+        width:r.w,
+        height:r.h
+      }))
+    };
+
+    // ZIP is intentionally ONLY the boxes and their reconstruction manifest.
+    files.push({
+      name:'manifest.json',
+      data:new TextEncoder().encode(JSON.stringify(manifest,null,2))
+    });
+
+    for(let i=0;i<pieces.length;i++){
+      files.push({
+        name:`piece_${String(i+1).padStart(3,'0')}.png`,
+        data:await canvasPNG(pieceCanvases[i])
+      });
+    }
+
+    const zip=makeZip(files);
+    const blob=new Blob([zip],{type:'application/zip'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;
+    a.download='image_pieces.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+
+    status(`ZIP downloaded: ${pieces.length} image boxes.`);
+  }catch(err){
+    console.error(err);
+    status('ZIP download failed.');
+  }
+};
+</script>
+</body>
+</html>
